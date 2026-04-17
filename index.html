@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Academic Chatbot</title>
+  <style>
+    body {
+      margin: 0;
+      display: flex;
+      font-family: Arial, sans-serif;
+      height: 100vh;
+    }
+    #sidebar {
+      width: 250px;
+      background: #f2f2f2;
+      padding: 10px;
+      border-right: 1px solid #ddd;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    #chat-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #fafafa;
+    }
+    #chat-box {
+      flex: 1;
+      padding: 10px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .user-bubble, .bot-bubble {
+      max-width: 70%;
+      padding: 8px 12px;
+      border-radius: 12px;
+      margin: 5px;
+      font-size: 14px;
+      line-height: 1.4;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+    }
+    .user-bubble {
+      background: #c8a2f0;
+      text-align: right;
+      align-self: flex-end;
+    }
+    .bot-bubble {
+      background: #e0e0e0;
+      text-align: left;
+      align-self: flex-start;
+    }
+    #input-container {
+      display: flex;
+      padding: 10px;
+      border-top: 1px solid #ddd;
+      background: #fff;
+    }
+    #question {
+      flex: 1;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+    }
+    button {
+      margin-left: 8px;
+      padding: 10px 15px;
+      border: none;
+      background: #9b59b6;
+      color: white;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #8e44ad;
+    }
+    .session-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #fff;
+      margin: 5px 0;
+      padding: 5px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .session-item span {
+      flex: 1;
+    }
+    .delete-btn {
+      background: red;
+      color: white;
+      border: none;
+      padding: 3px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .delete-btn:hover {
+      background: darkred;
+    }
+    #newChatBtn {
+      margin: 10px 0;
+      padding: 8px;
+      background: #6a0dad;
+      color: white;
+      border-radius: 6px;
+      text-align: center;
+      cursor: pointer;
+    }
+    #newChatBtn:hover {
+      background: #530b9c;
+    }
+  </style>
+</head>
+<body>
+  <div id="sidebar">
+    <!-- New Chat button ABOVE Chats -->
+    <div id="newChatBtn" onclick="newChat()">+ New Chat</div>
+    <h3>Chats</h3>
+    <div id="sessions"></div>
+    <button onclick="deleteAll()">🗑️ Clear All</button>
+  </div>
+
+  <div id="chat-container">
+    <div id="chat-box"></div>
+    <div id="input-container">
+      <input type="text" id="question" placeholder="Type your question..." onkeypress="if(event.key==='Enter'){askBot()}">
+      <button onclick="askBot()">Send</button>
+    </div>
+  </div>
+
+<script>
+  let sessionId = localStorage.getItem('session_id') || null;
+
+  async function askBot() {
+    const input = document.getElementById("question");
+    const question = input.value.trim();
+    if (!question) return;
+
+    appendMessage("user", question);
+    input.value = "";
+
+    const res = await fetch("http://127.0.0.1:5000/ask", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ question: question, session_id: sessionId })
+    });
+    const data = await res.json();
+
+    if (data.session_id) {
+      sessionId = data.session_id;
+      localStorage.setItem("session_id", sessionId);
+    }
+
+    appendMessage("bot", data.answer);
+    loadSessions();
+  }
+
+  function appendMessage(sender, text) {
+    const box = document.getElementById("chat-box");
+    const div = document.createElement("div");
+    div.className = sender === "user" ? "user-bubble" : "bot-bubble";
+    div.innerText = text;
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function loadSessions() {
+    const res = await fetch("http://127.0.0.1:5000/sessions");
+    const data = await res.json();
+    const container = document.getElementById("sessions");
+    container.innerHTML = "";
+    data.sessions.forEach(s => {
+      const div = document.createElement("div");
+      div.className = "session-item";
+      div.innerHTML = `
+        <span onclick="openSession('${s.session_id}')">${s.title}</span>
+        <button class="delete-btn" onclick="deleteSession('${s.session_id}')">🗑️</button>
+      `;
+      container.appendChild(div);
+    });
+  }
+
+  async function openSession(id) {
+    const res = await fetch(`http://127.0.0.1:5000/history/${id}`);
+    const data = await res.json();
+    sessionId = data.session_id;
+    localStorage.setItem("session_id", sessionId);
+
+    const box = document.getElementById("chat-box");
+    box.innerHTML = "";
+    data.messages.forEach(m => {
+      appendMessage("user", m.question);
+      appendMessage("bot", m.answer);
+    });
+  }
+
+  async function deleteSession(id) {
+    if (!confirm("Delete this chat?")) return;
+    await fetch(`http://127.0.0.1:5000/history/${id}`, { method: "DELETE" });
+    loadSessions();
+    if (sessionId === id) {
+      sessionId = null;
+      localStorage.removeItem("session_id");
+      document.getElementById("chat-box").innerHTML = "";
+    }
+  }
+
+  async function deleteAll() {
+    if (!confirm("Delete ALL chats?")) return;
+    await fetch("http://127.0.0.1:5000/history", { method: "DELETE" });
+    loadSessions();
+    sessionId = null;
+    localStorage.removeItem("session_id");
+    document.getElementById("chat-box").innerHTML = "";
+  }
+
+  // NEW CHAT FIX → creates new session immediately
+  async function newChat() {
+    const res = await fetch("http://127.0.0.1:5000/new_session", {
+      method: "POST"
+    });
+    const data = await res.json();
+    sessionId = data.session_id;
+    localStorage.setItem("session_id", sessionId);
+    document.getElementById("chat-box").innerHTML = "";
+    loadSessions();
+  }
+
+  loadSessions();
+</script>
+</body>
+</html>
